@@ -41,10 +41,10 @@ The two evaluators have the same inputs and outputs as Haystack's built-in `Fait
 
 You choose a model with the `model` parameter:
 
-- `drex-max-v1.1` (Drex Max v1.1) is the default. It reads text, JSON and images.
-- `drex-v2.0` reads text only and bills fewer tokens on short texts.
+- `drex-latest` points at the newest Drex model, currently `drex-max-v1.2`. It reads text, JSON and images, and is the one we recommend.
+- The package default, `drex-max-v1.1`, and `drex-v2.0` are retired IDs that Drex answers with `drex-max-v1.2`.
 
-Both take many questions in one request; see [Drex's limits](https://console.nace.ai/docs/drex/reference/limits).
+All of them take many questions in one request; see [Drex's limits](https://console.nace.ai/docs/drex/reference/limits).
 
 Prices are per input token and differ by model (output is free); see [Drex pricing](https://console.nace.ai/docs/drex/reference/pricing). The default model changes when Drex releases a new one, and a new model can shift probabilities, so pin `model=` if your pipeline relies on thresholds.
 
@@ -177,9 +177,9 @@ for output, documents in result["router"].items():
 
 ### Images on Drex Max
 
-The default model, `drex-max-v1.1`, reads images together with the text. Pass them to `NaceTextRouter.run` as `images`: `ImageContent` or `ByteStream` objects, or files you uploaded to Drex with nace-sdk. In `instructions` and in label descriptions, refer to them as "Image 1", "Image 2" and so on. Images that are too big for one request are shrunk automatically, which needs Pillow (`pip install pillow`).
+`drex-latest` and the default model, `drex-max-v1.1`, read images together with the text. Pass them to `NaceTextRouter.run` as `images`: `ImageContent` or `ByteStream` objects, or files you uploaded to Drex with nace-sdk. In `instructions` and in label descriptions, refer to them as "Image 1", "Image 2" and so on. Images that are too big for one request are shrunk automatically, which needs Pillow (`pip install pillow`).
 
-`drex-v2.0` reads text only, so passing it images raises an error. The evaluators also take an optional `images` argument, with one list of images per item.
+This package treats `drex-v2.0` as text-only, so passing it images raises an error. The evaluators also take an optional `images` argument, with one list of images per item.
 
 ```python
 from haystack.dataclasses import ImageContent
@@ -250,11 +250,11 @@ In Python code that uses the defaults, change the import, the class name and the
 +classifier = NaceDocumentClassifier(questions=questions)
 ```
 
-If your code sets `model` explicitly, change it to `drex-max-v1.1` too. Nace does not translate Jev model IDs, so `jev-latest` has to be replaced.
+If your code sets `model` explicitly, change it to `drex-latest`. Nace does not translate Jev model IDs, so `jev-latest` has to be replaced.
 
 The classifier stores answers under `meta["nace"]` instead of `meta["typesafe"]`. If your code reads the old key, for example in a `MetadataRouter` rule, use the new key or pass `metadata_field="typesafe"` to keep the old one.
 
-In a saved YAML pipeline, change the `type:` paths, `TYPESAFE_API_KEY` to `NACE_API_KEY`, and `model: jev-latest` to `model: drex-max-v1.1`:
+In a saved YAML pipeline, change the `type:` paths, `TYPESAFE_API_KEY` to `NACE_API_KEY`, and `model: jev-latest` to `model: drex-latest`:
 
 ```diff
  components:
@@ -268,7 +268,7 @@ In a saved YAML pipeline, change the `type:` paths, `TYPESAFE_API_KEY` to `NACE_
          type: env_var
        ...
 -      model: jev-latest
-+      model: drex-max-v1.1
++      model: drex-latest
        ...
 -    type: haystack_integrations.components.classifiers.typesafe.document_classifier.TypeSafeDocumentClassifier
 +    type: haystack_integrations.components.classifiers.nace.document_classifier.NaceDocumentClassifier

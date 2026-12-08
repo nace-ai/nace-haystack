@@ -68,14 +68,14 @@ notebook outputs. See [pricing](https://console.nace.ai/docs/drex/reference/pric
 
 ### Quickstart: route one request
 
-Save this snippet as `route_text.py` and run `python route_text.py` in the environment above. This text-only example
-pins `drex-v2.0`; use `drex-max-v1.1` when you need images.
+Save this snippet as `route_text.py` and run `python route_text.py` in the environment above. This example uses
+`drex-latest`, which currently points at `drex-max-v1.2` and reads text and images.
 
 ```python
 from haystack_integrations.components.routers.nace import NaceTextRouter
 
 router = NaceTextRouter(
-    model="drex-v2.0",
+    model="drex-latest",
     labels={
         "billing": "Payments, invoices, refunds and charges",
         "technical": "Bugs, crashes and errors in the product",
@@ -135,7 +135,7 @@ from haystack import Document
 from haystack_integrations.components.classifiers.nace import NaceDocumentClassifier
 
 classifier = NaceDocumentClassifier(
-    model="drex-v2.0",
+    model="drex-latest",
     questions={
         "department": {
             "type": "choice",
@@ -165,7 +165,7 @@ Documents that can't be classified are returned in `failed_documents` with the r
 ```python
 from haystack_integrations.components.evaluators.nace import NaceFaithfulnessEvaluator
 
-evaluator = NaceFaithfulnessEvaluator(model="drex-v2.0")
+evaluator = NaceFaithfulnessEvaluator(model="drex-latest")
 result = evaluator.run(
     questions=["Who won the race?"],
     contexts=[["Ada won the 2026 city race."]],
@@ -185,7 +185,7 @@ To evaluate retrieval before generating an answer:
 ```python
 from haystack_integrations.components.evaluators.nace import NaceContextRelevanceEvaluator
 
-evaluator = NaceContextRelevanceEvaluator(model="drex-v2.0")
+evaluator = NaceContextRelevanceEvaluator(model="drex-latest")
 result = evaluator.run(
     questions=["Who won the race?"],
     contexts=[["Ada won the 2026 city race."]],
@@ -290,10 +290,12 @@ print(result["answers"][0].data, result["answers"][0].documents[0].content)
 
 The default model is `drex-max-v1.1` (Drex Max v1.1), which reads text, JSON and images. The default moves to the
 newest Drex model in package releases, and a new model can shift probabilities, so **pin `model=` in production** if
-your pipeline relies on thresholds.
+your pipeline relies on thresholds. `drex-max-v1.1` is now a retired ID that Drex answers with `drex-max-v1.2`; we
+recommend `model="drex-latest"`, which points at the newest Drex model.
 
-`drex-v2.0` reads text only and bills fewer tokens on short texts: for a short email with three questions, we
-measured 74 input tokens on `drex-v2.0` and 165 on `drex-max-v1.1` (2026-10-29). See
+`drex-v2.0` is retired too, and Drex answers it with `drex-max-v1.2`. When it was served, it read text only and billed
+fewer tokens on short texts: for a short email with three questions, we measured 74 input tokens on `drex-v2.0` and 165
+on `drex-max-v1.1` (2026-10-29). See
 [Drex's limits](https://console.nace.ai/docs/drex/reference/limits) for questions per request and state sizes.
 Any model ID is sent as given, so new Drex models work without a new release of this package.
 
@@ -308,7 +310,7 @@ from haystack.dataclasses import ImageContent
 from haystack_integrations.components.routers.nace import NaceTextRouter
 
 router = NaceTextRouter(
-    model="drex-max-v1.1",
+    model="drex-latest",
     labels={"invoice": "A bill or invoice", "receipt": "A proof of payment", "other": None},
     instructions="What kind of document is Image 1?",
 )
@@ -398,7 +400,7 @@ In a saved YAML pipeline, make three edits per component:
 +        - NACE_API_KEY
 ...
 -      model: jev-latest
-+      model: drex-max-v1.1
++      model: drex-latest
 ```
 
 The classifier's type becomes `haystack_integrations.components.classifiers.nace.document_classifier.NaceDocumentClassifier`.

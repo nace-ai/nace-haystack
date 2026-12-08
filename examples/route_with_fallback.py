@@ -36,7 +36,7 @@ def build_pipeline() -> Pipeline:
     pipeline.add_component(
         "router",
         NaceTextRouter(
-            model="drex-v2.0",
+            model="drex-latest",
             labels={
                 "billing": "Payments, invoices, refunds and charges",
                 "technical": "Bugs, crashes and errors in the product",
