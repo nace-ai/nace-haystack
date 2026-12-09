@@ -62,5 +62,5 @@ def test_routing_example_hands_off_to_the_selected_queue(monkeypatch, probabilit
     assert result["ticket"] == {"queue": expected_queue, "text": "Please help with this request."}
     assert result["decision"]["probabilities"] == probabilities
     assert len(seen) == 1
-    assert seen[0]["model"] == "drex-v2.0"
+    assert seen[0]["model"] == "drex-latest"
     assert seen[0]["state"] == "Please help with this request."
