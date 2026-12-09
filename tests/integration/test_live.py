@@ -85,7 +85,9 @@ def test_default_model_live():
 
     router._client.system_one = capture
     assert router.run(text=EMAIL) == {"billing": EMAIL}
-    assert seen[0].model == DEFAULT_MODEL
+    card = {m.name: m for m in router._client.models.list().models}[DEFAULT_MODEL]
+    # A retired default is answered by the model the catalog names in alias_for.
+    assert seen[0].model == (card.alias_for or DEFAULT_MODEL)
 
 
 def test_noul_criteria_no_instructions_and_null_choice_description():
