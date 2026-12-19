@@ -2,6 +2,7 @@ loaders:
   - modules:
       - haystack_integrations.components.routers.nace.text_router
       - haystack_integrations.components.classifiers.nace.document_classifier
+      - haystack_integrations.components.rankers.nace.ranker
       - haystack_integrations.components.evaluators.nace.faithfulness
       - haystack_integrations.components.evaluators.nace.context_relevance
       - haystack_integrations.components.converters.nace.document_converter

@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-19
+
+### Added
+
+- `NaceRanker`: ranks documents by Drex's probability that each one helps answer the query, for RAG pipelines
+  (for example after `InMemoryBM25Retriever`). One `POST /v1/systemone` request per query asks one `noul` question
+  per document; lists of more than 512 documents are split into several requests, sent one after another by `run`
+  and concurrently by `run_async`. Returns copies of the documents, highest probability first (ties keep the input
+  order), with the probability as `score`; `top_k` and `score_threshold` can be set at init or per run.
+  `meta_fields_to_embed` and `meta_data_separator` work as in Haystack's other rankers. A document without content is
+  scored as an empty passage. A response without a valid probability for every document raises
+  `NaceAPIResponseValidationError`.
+- The ranker identifies itself to Drex as `nace-haystack-ranker/<version>` (`X-Nace-Client` and `User-Agent`); the
+  other components keep `nace-haystack/<version>`.
+
 ## [0.2.0] - 2026-11-20
 
 ### Added

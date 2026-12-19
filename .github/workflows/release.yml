@@ -69,6 +69,7 @@ jobs:
           /tmp/smoke/bin/python -c "
           from haystack_integrations.components.classifiers.nace import NaceDocumentClassifier
           from haystack_integrations.components.evaluators.nace import NaceContextRelevanceEvaluator, NaceFaithfulnessEvaluator
+          from haystack_integrations.components.rankers.nace import NaceRanker
           from haystack_integrations.components.routers.nace import NaceTextRouter
           "
 

@@ -36,6 +36,7 @@ This package brings them to Haystack pipelines:
 | --- | --- |
 | `NaceTextRouter` | Routes a text (and optional images) to one output per label, with a `low_confidence` fallback |
 | `NaceDocumentClassifier` | Answers questions about each document and stores the answers in its metadata |
+| `NaceRanker` | Ranks retrieved documents by the probability that each one helps answer the query |
 | `NaceFaithfulnessEvaluator` | Judges whether answers are supported by their contexts, like Haystack's `FaithfulnessEvaluator` |
 | `NaceContextRelevanceEvaluator` | Judges whether retrieved contexts help answer the question, like `ContextRelevanceEvaluator` |
 
@@ -159,6 +160,57 @@ print(result["documents"][0].meta["nace"]["department"])
 Each document is one request carrying every question, with up to `max_workers` requests (default 3) at once.
 Documents that can't be classified are returned in `failed_documents` with the reason in
 `meta["classification_error"]`.
+
+### Rank retrieved documents
+
+`NaceRanker` reranks the documents a retriever returns. For each document, Drex answers one yes/no question, "Does
+this passage help answer the question?", and the ranker returns the documents highest probability first, with that
+probability as their `score`:
+
+```python
+from haystack import Document, Pipeline
+from haystack.components.retrievers.in_memory import InMemoryBM25Retriever
+from haystack.document_stores.in_memory import InMemoryDocumentStore
+
+from haystack_integrations.components.rankers.nace import NaceRanker
+
+store = InMemoryDocumentStore()
+store.write_documents(
+    [
+        Document(content="Items can be returned for a full refund within 30 days of delivery."),
+        Document(content="A refund reaches your card 5 to 10 business days after we receive the item."),
+        Document(content="Gift cards can't be exchanged for cash or returned for a refund."),
+    ]
+)
+
+pipeline = Pipeline()
+pipeline.add_component("retriever", InMemoryBM25Retriever(document_store=store, top_k=10))
+pipeline.add_component("ranker", NaceRanker(model="drex-latest", top_k=3, score_threshold=0.5))
+pipeline.connect("retriever.documents", "ranker.documents")
+
+query = "How long do I have to return something for a refund?"
+result = pipeline.run({"retriever": {"query": query}, "ranker": {"query": query}})
+for document in result["ranker"]["documents"]:
+    print(f"{document.score:.2f} {document.content}")
+# Illustrative output; probabilities vary:
+# 0.99 Items can be returned for a full refund within 30 days of delivery.
+```
+
+All the documents are asked about in one Drex request; lists of more than 512 documents are split into several
+requests (sent one after another by `run`, concurrently by `run_async`). A document's probability depends only on
+the query and that document, not on the other candidates, so a `score_threshold` means the same on every query:
+documents below it are dropped, and a query nothing answers well can return fewer than `top_k` documents, or none.
+Choose the threshold on representative queries, and pin `model=` if you rely on it. `top_k` and `score_threshold`
+can also be passed to `run` for one query.
+
+Documents with the same probability keep the retriever's order. The ranker returns copies of the documents, so the
+retriever's scores on the input documents are left alone. A document without `content` is still scored, as an empty
+passage, and returned like any other. `meta_fields_to_embed` puts metadata values (such as a title) before the
+content in the text Drex reads, joined with `meta_data_separator`, as in Haystack's other rankers; `instructions`
+changes the yes/no question. An API error, or a response without a probability for every document, raises.
+
+The [rerank example](https://github.com/nace-ai/nace-haystack/blob/main/examples/rerank_retrieval.py) runs this
+pipeline over a small synthetic help-centre knowledge base: `python examples/rerank_retrieval.py`.
 
 ### Evaluate RAG answers
 

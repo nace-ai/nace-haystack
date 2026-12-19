@@ -1,7 +1,7 @@
 ---
 layout: integration
 name: Nace
-description: Route text, classify documents and evaluate RAG answers with Nace's Drex decision models in Haystack applications.
+description: Route text, classify documents, rank retrieved documents and evaluate RAG answers with Nace's Drex decision models in Haystack applications.
 authors:
     - name: Nace AI
       socials:
@@ -30,10 +30,11 @@ toc: true
 - `score`: rates the text on ordered levels.
 - `noul`: returns the probability that a yes/no statement is true.
 
-The `nace-haystack` package brings these models to Haystack through four components:
+The `nace-haystack` package brings these models to Haystack through five components:
 
 - `NaceTextRouter` routes a text to the output of the label the model picks for it, with an optional `low_confidence` output for uncertain answers and an optional `probabilities` output with the full answer.
 - `NaceDocumentClassifier` answers typed questions about each document and stores the answers in its metadata.
+- `NaceRanker` ranks retrieved documents by the probability that each one helps answer the query.
 - `NaceFaithfulnessEvaluator` judges whether an answer is supported by its contexts.
 - `NaceContextRelevanceEvaluator` judges whether the retrieved contexts help answer the question.
 
@@ -197,6 +198,35 @@ router = NaceTextRouter(
 image = ImageContent.from_file_path("attachment.png")
 result = router.run(text="Please find the document attached.", images=[image])
 print(result)
+```
+
+### Rank retrieved documents
+
+`NaceRanker` reranks the documents a retriever returns. Drex answers "Does this passage help answer the question?" about every document in one request, and the ranker returns the documents highest probability first, with that probability as their `score`. Use `top_k` to keep the best documents and `score_threshold` to drop the ones that don't help; both can also be passed to `run`.
+
+```python
+from haystack import Document, Pipeline
+from haystack.components.retrievers.in_memory import InMemoryBM25Retriever
+from haystack.document_stores.in_memory import InMemoryDocumentStore
+
+from haystack_integrations.components.rankers.nace import NaceRanker
+
+store = InMemoryDocumentStore()
+store.write_documents(
+    [
+        Document(content="Items can be returned for a full refund within 30 days of delivery."),
+        Document(content="Gift cards can't be exchanged for cash or returned for a refund."),
+    ]
+)
+
+pipeline = Pipeline()
+pipeline.add_component("retriever", InMemoryBM25Retriever(document_store=store, top_k=10))
+pipeline.add_component("ranker", NaceRanker(model="drex-latest", top_k=3, score_threshold=0.5))
+pipeline.connect("retriever.documents", "ranker.documents")
+
+query = "How long do I have to return something for a refund?"
+result = pipeline.run({"retriever": {"query": query}, "ranker": {"query": query}})
+print(result["ranker"]["documents"])
 ```
 
 ### Evaluate RAG answers
