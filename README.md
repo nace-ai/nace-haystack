@@ -70,7 +70,7 @@ notebook outputs. See [pricing](https://console.nace.ai/docs/drex/reference/pric
 ### Quickstart: route one request
 
 Save this snippet as `route_text.py` and run `python route_text.py` in the environment above. This example uses
-`drex-latest`, which currently points at `drex-max-v1.2` and reads text and images.
+`drex-latest`, which currently points at `drex-max-v2` and reads text and images.
 
 ```python
 from haystack_integrations.components.routers.nace import NaceTextRouter
@@ -196,12 +196,18 @@ for document in result["ranker"]["documents"]:
 # 0.99 Items can be returned for a full refund within 30 days of delivery.
 ```
 
-All the documents are asked about in one Drex request; lists of more than 512 documents are split into several
-requests (sent one after another by `run`, concurrently by `run_async`). A document's probability depends only on
-the query and that document, not on the other candidates, so a `score_threshold` means the same on every query:
-documents below it are dropped, and a query nothing answers well can return fewer than `top_k` documents, or none.
-Choose the threshold on representative queries, and pin `model=` if you rely on it. `top_k` and `score_threshold`
-can also be passed to `run` for one query.
+All the documents are asked about in one Drex request. Longer lists are split into several requests of up to 512
+documents and 600,000 bytes of questions each; a single document larger than that is sent alone in its own request,
+untruncated, and Drex answers or refuses it. `run` sends the requests one after another, so a failed request loses
+the answers already received, which are still billed; `run_async` sends up to 8 at once and, when one fails,
+cancels the rest and raises its error.
+
+Each passage gets its own probability of helping answer the query, so a `score_threshold` can keep five passages,
+one, or none: documents below it are dropped, and a query nothing answers well can return fewer than `top_k`
+documents. The other passages in the request and their order can shift a score slightly, so choose the threshold on
+representative queries and pin the model (for example `drex-max-v2`) if you rely on it. The default model,
+`drex-latest`, is an alias that moves to a newer Drex model on announced dates. `top_k` and `score_threshold` can
+also be passed to `run` for one query.
 
 Documents with the same probability keep the retriever's order. The ranker returns copies of the documents, so the
 retriever's scores on the input documents are left alone. A document without `content` is still scored, as an empty
@@ -340,14 +346,13 @@ print(result["answers"][0].data, result["answers"][0].documents[0].content)
 
 ## Models
 
-The default model is `drex-max-v1.1` (Drex Max v1.1), which reads text, JSON and images. The default moves to the
-newest Drex model in package releases, and a new model can shift probabilities, so **pin `model=` in production** if
-your pipeline relies on thresholds. `drex-max-v1.1` is now a retired ID that Drex answers with `drex-max-v1.2`; we
-recommend `model="drex-latest"`, which points at the newest Drex model.
+The default model is `drex-latest`, an alias for the newest Drex model, currently `drex-max-v2` (Drex Max v2), which
+reads text, JSON and images. Drex moves the alias to a newer model on announced dates, and a new model can shift
+probabilities, so **pin a model version such as `model="drex-max-v2"` in production** if your pipeline relies on
+thresholds.
 
-`drex-v2.0` is retired too, and Drex answers it with `drex-max-v1.2`. When it was served, it read text only and billed
-fewer tokens on short texts: for a short email with three questions, we measured 74 input tokens on `drex-v2.0` and 165
-on `drex-max-v1.1` (2026-10-29). See
+Retired IDs, such as `drex-max-v1.2` (retired 2026-12-19), `drex-max-v1.1` and `drex-v2.0`, are still accepted, and
+Drex answers them with `drex-max-v2`. See
 [Drex's limits](https://console.nace.ai/docs/drex/reference/limits) for questions per request and state sizes.
 Any model ID is sent as given, so new Drex models work without a new release of this package.
 

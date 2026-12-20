@@ -21,8 +21,15 @@ from haystack_integrations.common.nace.client import (
     make_async_client,
     make_client,
 )
-from haystack_integrations.components.rankers.nace import DEFAULT_INSTRUCTIONS, MAX_PASSAGES_PER_REQUEST, NaceRanker
+from haystack_integrations.components.rankers.nace import (
+    DEFAULT_INSTRUCTIONS,
+    MAX_CONCURRENT_REQUESTS,
+    MAX_PASSAGE_BYTES_PER_REQUEST,
+    MAX_PASSAGES_PER_REQUEST,
+    NaceRanker,
+)
 from haystack_integrations.components.rankers.nace import ranker as ranker_module
+from haystack_integrations.components.rankers.nace.ranker import chunk_ranges
 
 COMPONENT_TYPE = "haystack_integrations.components.rankers.nace.ranker.NaceRanker"
 QUERY = "Who won the 2026 city race?"
@@ -99,8 +106,11 @@ class TestInit:
     @pytest.mark.parametrize(
         ("kwargs", "match"),
         [
-            ({"top_k": 0}, "top_k must be > 0"),
-            ({"top_k": -1}, "top_k must be > 0"),
+            ({"top_k": 0}, "top_k must be an integer > 0"),
+            ({"top_k": -1}, "top_k must be an integer > 0"),
+            ({"top_k": 1.5}, "top_k must be an integer > 0"),
+            ({"top_k": 2.0}, "top_k must be an integer > 0"),
+            ({"top_k": True}, "top_k must be an integer > 0"),
             ({"score_threshold": 1.5}, "between 0 and 1"),
             ({"score_threshold": -0.1}, "between 0 and 1"),
             ({"instructions": "  "}, "instructions must not be empty"),
@@ -193,8 +203,10 @@ class TestRanking:
         assert [d.score for d in ranker.run(query=QUERY, documents=documents)["documents"]] == [0.9, 0.5]
         assert [d.score for d in ranker.run(query=QUERY, documents=documents, top_k=1)["documents"]] == [0.9]
         assert len(ranker.run(query=QUERY, documents=documents, top_k=10)["documents"]) == 3
-        with pytest.raises(ValueError, match="top_k must be > 0"):
+        with pytest.raises(ValueError, match="top_k must be an integer > 0"):
             ranker.run(query=QUERY, documents=documents, top_k=0)
+        with pytest.raises(ValueError, match="top_k must be an integer > 0"):
+            ranker.run(query=QUERY, documents=documents, top_k=1.5)
 
     @pytest.mark.usefixtures("drex")
     def test_score_threshold_init_and_run_override(self):
@@ -232,13 +244,89 @@ class TestChunking:
         ranked = asyncio.run(NaceRanker().run_async(query=QUERY, documents=self._documents()))["documents"]
         self._check(drex, ranked)
 
-    @pytest.mark.usefixtures("api_key")
-    def test_async_requests_run_concurrently(self, monkeypatch):
+
+def _question_bytes(document: Document) -> int:
+    return len(f"{DEFAULT_INSTRUCTIONS}\n\nPassage:\n{document.content}".encode())
+
+
+class TestChunkRanges:
+    def test_count_limit(self):
+        assert chunk_ranges([1] * 512) == [range(512)]
+        assert chunk_ranges([1] * 513) == [range(512), range(512, 513)]
+        assert chunk_ranges([]) == []
+
+    def test_byte_limit(self):
+        sizes = [4_000] * 300
+        chunks = chunk_ranges(sizes)
+        assert len(chunks) >= 2
+        assert [index for chunk in chunks for index in chunk] == list(range(300))
+        assert all(sum(sizes[index] for index in chunk) <= MAX_PASSAGE_BYTES_PER_REQUEST for chunk in chunks)
+
+    def test_oversize_passage_goes_alone_in_order(self):
+        sizes = [10, 20, MAX_PASSAGE_BYTES_PER_REQUEST + 1, 30, 40]
+        assert chunk_ranges(sizes) == [range(2), range(2, 3), range(3, 5)]
+
+    def test_counts_bytes_not_characters(self):
+        # "é" is two UTF-8 bytes, so 400,000 characters are 800,000 bytes: too big for one request with another
+        documents = [Document(content="é" * 200_000), Document(content="é" * 200_000)]
+        sizes = [_question_bytes(document) for document in documents]
+        assert sum(len(f"{DEFAULT_INSTRUCTIONS}\n\nPassage:\n{d.content}") for d in documents) < 600_000
+        assert chunk_ranges(sizes) == [range(1), range(1, 2)]
+
+
+class TestUnevenChunks:
+    PROBABILITIES = (0.11, 0.42, 0.93, 0.24, 0.65, 0.36, 0.87, 0.58)
+    # Padding so the requests split by size, unevenly: [0, 1], [2], [3, 4, 5], [6], [7]
+    PADDING = (100, 100, 599_900, 10, 10, 10, MAX_PASSAGE_BYTES_PER_REQUEST + 5, 100)
+
+    def _documents(self) -> list[Document]:
+        return [
+            Document(content=f"Passage {index} [{p}] " + "x" * pad)
+            for index, (p, pad) in enumerate(zip(self.PROBABILITIES, self.PADDING, strict=True))
+        ]
+
+    def _check(self, drex, documents: list[Document], ranked: list[Document]) -> None:
+        assert [len(body["questions"]) for body in drex.bodies()] == [2, 1, 3, 1, 1]
+        sent = [question["instructions"] for body in drex.bodies() for question in body["questions"].values()]
+        assert sent == [f"{DEFAULT_INSTRUCTIONS}\n\nPassage:\n{d.content}" for d in documents]
+        by_id = {document.id: document for document in documents}
+        for document in ranked:
+            # Every score belongs to its own document, wherever its request ended
+            assert f"[{document.score}]" in by_id[document.id].content
+        assert [d.score for d in ranked] == sorted(self.PROBABILITIES, reverse=True)
+
+    def test_sync(self, drex):
+        documents = self._documents()
+        self._check(drex, documents, NaceRanker().run(query=QUERY, documents=documents)["documents"])
+
+    def test_async(self, drex):
+        documents = self._documents()
+        ranked = asyncio.run(NaceRanker().run_async(query=QUERY, documents=documents))["documents"]
+        self._check(drex, documents, ranked)
+
+
+@pytest.mark.usefixtures("api_key")
+class TestAsyncConcurrency:
+    # Each document is about 300,000 bytes, so no two fit in one request: 20 requests
+    COUNT = 20
+
+    def _documents(self) -> list[Document]:
+        return [Document(content=f"Passage {index} " + "x" * 300_000) for index in range(self.COUNT)]
+
+    def _use(self, monkeypatch, handler) -> None:
+        transport = httpx.MockTransport(handler)
+        monkeypatch.setattr(
+            ranker_module, "make_async_client", lambda o: make_async_client(o | {"transport": transport})
+        )
+
+    def test_at_most_eight_requests_in_flight(self, monkeypatch):
         in_flight = 0
         peak = 0
+        sent = 0
 
         async def handler(request: httpx.Request) -> httpx.Response:
-            nonlocal in_flight, peak
+            nonlocal in_flight, peak, sent
+            sent += 1
             in_flight += 1
             peak = max(peak, in_flight)
             await asyncio.sleep(0.01)
@@ -246,12 +334,31 @@ class TestChunking:
             questions = json.loads(request.content)["questions"]
             return httpx.Response(200, json={"answers": {q: {"type": "noul", "noul": 0.5} for q in questions}})
 
-        transport = httpx.MockTransport(handler)
-        monkeypatch.setattr(
-            ranker_module, "make_async_client", lambda o: make_async_client(o | {"transport": transport})
-        )
-        asyncio.run(NaceRanker().run_async(query=QUERY, documents=self._documents()))
-        assert peak == 3
+        self._use(monkeypatch, handler)
+        ranked = asyncio.run(NaceRanker().run_async(query=QUERY, documents=self._documents()))["documents"]
+        assert MAX_CONCURRENT_REQUESTS == 8
+        assert sent == self.COUNT
+        assert peak == MAX_CONCURRENT_REQUESTS
+        assert len(ranked) == self.COUNT
+
+    def test_first_failure_raises_and_sends_no_more(self, monkeypatch):
+        sent: list[str] = []
+
+        async def handler(request: httpx.Request) -> httpx.Response:
+            instructions = json.loads(request.content)["questions"]["p0"]["instructions"]
+            sent.append(instructions)
+            if "Passage 0 " in instructions:
+                # Fails once the first eight requests are in flight
+                await asyncio.sleep(0.01)
+                return httpx.Response(402, json={"error": {"type": "payment_required", "message": "No funds"}})
+            await asyncio.sleep(0.05)
+            return httpx.Response(200, json={"answers": {"p0": {"type": "noul", "noul": 0.5}}})
+
+        self._use(monkeypatch, handler)
+        with pytest.raises(nace_sdk.NaceError, match="dashboard/billing"):
+            asyncio.run(NaceRanker(max_retries=0).run_async(query=QUERY, documents=self._documents()))
+        # Only the first eight started; the twelve still queued were never sent
+        assert len(sent) == MAX_CONCURRENT_REQUESTS < self.COUNT
 
 
 class TestAsync:

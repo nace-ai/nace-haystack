@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import asyncio
+from collections.abc import Sequence
 from dataclasses import replace
 from typing import Any
 
@@ -21,6 +22,7 @@ from haystack_integrations.common.nace.client import (
     provider_name,
     resolve_base_url,
 )
+from haystack_integrations.common.nace.concurrency import map_async
 from haystack_integrations.common.nace.errors import readable_error
 from haystack_integrations.common.nace.request import DrexResponse, build_call, require_answers
 
@@ -29,10 +31,45 @@ DEFAULT_INSTRUCTIONS = "Does this passage help answer the question?"
 # Drex answers at most 512 questions per request, so longer document lists are split into several requests.
 MAX_PASSAGES_PER_REQUEST = 512
 
+# Drex also caps a whole request at 262,144 tokens on drex-max-v2 (about 4 UTF-8 bytes per token) and 4 MiB;
+# 600,000 bytes of questions stays well inside both, with room for the query.
+MAX_PASSAGE_BYTES_PER_REQUEST = 600_000
+
+# The most requests `run_async` keeps in flight at once
+MAX_CONCURRENT_REQUESTS = 8
+
+
+def chunk_ranges(
+    sizes: Sequence[int],
+    max_count: int = MAX_PASSAGES_PER_REQUEST,
+    max_bytes: int = MAX_PASSAGE_BYTES_PER_REQUEST,
+) -> list[range]:
+    """
+    Splits passages into requests of at most `max_count` passages and `max_bytes` bytes, greedily and in order.
+
+    A passage larger than `max_bytes` on its own gets a request to itself, so Drex answers or refuses it whole.
+
+    :param sizes: The UTF-8 size in bytes of each passage's question.
+    :param max_count: The most passages in one request.
+    :param max_bytes: The most question bytes in one request.
+    :returns: The index range of the passages in each request, in order.
+    """
+    chunks: list[range] = []
+    start = 0
+    total = 0
+    for index, size in enumerate(sizes):
+        if index > start and (index - start >= max_count or total + size > max_bytes):
+            chunks.append(range(start, index))
+            start, total = index, 0
+        total += size
+    if sizes:
+        chunks.append(range(start, len(sizes)))
+    return chunks
+
 
 def _check_top_k(top_k: int | None) -> None:
-    if top_k is not None and (isinstance(top_k, bool) or top_k <= 0):
-        msg = f"top_k must be > 0, but got {top_k}"
+    if top_k is not None and (not isinstance(top_k, int) or isinstance(top_k, bool) or top_k <= 0):
+        msg = f"top_k must be an integer > 0, but got {top_k!r}"
         raise ValueError(msg)
 
 
@@ -48,10 +85,17 @@ class NaceRanker:
     Ranks documents by Drex's probability that each one helps answer the query.
 
     Every document becomes one yes/no (`noul`) question about the query, and all of them are asked in one Drex
-    request (split into requests of up to 512 documents for longer lists). The documents are returned highest
-    probability first, with that probability as their `score`; documents with the same probability keep their input
-    order. A document's probability depends only on the query and that document, not on the other candidates, so a
-    `score_threshold` means the same on every query.
+    request. Longer lists are split into several requests of up to 512 documents and 600,000 bytes of questions
+    each; a single document larger than that is sent alone in its own request, untruncated, and Drex answers or
+    refuses it. The documents are returned highest probability first, with that probability as their `score`;
+    documents with the same probability keep their input order.
+
+    Each passage gets its own probability of helping answer the query, so a `score_threshold` can keep five passages,
+    one, or none. The other passages in the request and their order can shift a score slightly, so choose the
+    threshold on representative queries and pin the model (for example `drex-max-v2`) if you rely on it.
+
+    `run` sends the requests one after another, and a failed request loses the answers already received, which are
+    still billed. `run_async` sends up to 8 at once and, when one fails, cancels the rest and raises its error.
 
     The text Drex reads for a document is its `content`, preceded by the values of `meta_fields_to_embed`, joined
     with `meta_data_separator`, as in Haystack's other rankers. A document without content is still sent (as an
@@ -110,8 +154,9 @@ class NaceRanker:
         :param meta_data_separator:
             The separator between the metadata values and the content.
         :param model:
-            The Drex model to use. Defaults to the newest Drex model; pin it in production, for example
-            `model="drex-latest"`, if your pipeline relies on `score_threshold`.
+            The Drex model to use. Defaults to `drex-latest`, an alias that moves to a newer Drex model on
+            announced dates. If your pipeline relies on `score_threshold`, pin a model version such as
+            `model="drex-max-v2"`.
         :param api_key:
             A provider key. Defaults to `NACE_API_KEY` on Nace production origins; required for custom hosts.
         :param api_base_url:
@@ -123,7 +168,8 @@ class NaceRanker:
         :param max_retries:
             Maximum number of retries after a failed request attempt. If `None`, the SDK default of 2 is used.
         :raises ValueError:
-            If `top_k` is not greater than 0, `score_threshold` is outside 0 to 1, or `instructions` is empty.
+            If `top_k` is not an integer greater than 0, `score_threshold` is outside 0 to 1, or `instructions` is
+            empty.
         """
         _check_top_k(top_k)
         _check_score_threshold(score_threshold)
@@ -211,21 +257,21 @@ class NaceRanker:
         meta_values = [str(document.meta[key]) for key in self.meta_fields_to_embed if document.meta.get(key)]
         return self.meta_data_separator.join([*meta_values, document.content or ""])
 
-    def _calls(self, query: str, documents: list[Document]) -> list[dict[str, Any]]:
-        # Built for every batch before any request, so a bad model or base URL fails before anything is billed
+    def _calls(self, query: str, documents: list[Document]) -> list[tuple[range, dict[str, Any]]]:
+        # Built for every request before any is sent, so a bad model or base URL fails before anything is billed
         openrouter = is_openrouter(resolve_base_url(self.api_base_url))
+        instructions = [f"{self.instructions}\n\nPassage:\n{self._passage(document)}" for document in documents]
         calls = []
-        for start in range(0, len(documents), MAX_PASSAGES_PER_REQUEST):
-            batch = documents[start : start + MAX_PASSAGES_PER_REQUEST]
+        for chunk in chunk_ranges([len(text.encode("utf-8")) for text in instructions]):
             questions = {
-                f"p{index}": {
-                    "type": "noul",
-                    "instructions": f"{self.instructions}\n\nPassage:\n{self._passage(document)}",
-                }
-                for index, document in enumerate(batch)
+                f"p{position}": {"type": "noul", "instructions": instructions[index]}
+                for position, index in enumerate(chunk)
             }
             calls.append(
-                build_call({"question": query}, questions, model=self.model, images=None, openrouter=openrouter)
+                (
+                    chunk,
+                    build_call({"question": query}, questions, model=self.model, images=None, openrouter=openrouter),
+                )
             )
         return calls
 
@@ -277,7 +323,8 @@ class NaceRanker:
         """
         Ranks the documents by Drex's probability that each one helps answer the query.
 
-        Lists of more than 512 documents are sent as several requests, one after another.
+        Long lists are sent as several requests, one after another. If one fails, the answers already received are
+        lost, though those requests are billed.
 
         :param query:
             The query to rank the documents against.
@@ -292,7 +339,7 @@ class NaceRanker:
             A dictionary with the following key:
             - `documents`: Copies of the documents, highest probability first, with the probability as `score`.
         :raises ValueError:
-            If `top_k` is not greater than 0, `score_threshold` is outside 0 to 1, or the query is empty.
+            If `top_k` is not an integer greater than 0, `score_threshold` is outside 0 to 1, or the query is empty.
         :raises nace_sdk.NaceError:
             If a request fails, or Drex does not return a probability for every document.
         """
@@ -304,13 +351,12 @@ class NaceRanker:
         assert self._client is not None  # noqa: S101  # mypy: the client is created by warm_up above
 
         probabilities: list[float] = []
-        for start, call in zip(range(0, len(documents), MAX_PASSAGES_PER_REQUEST), calls, strict=True):
+        for chunk, call in calls:
             try:
                 response = self._client.system_one(**call)
             except nace_sdk.NaceError as error:
                 raise self._readable(error) from error
-            count = len(documents[start : start + MAX_PASSAGES_PER_REQUEST])
-            probabilities.extend(self._probabilities(response, count))
+            probabilities.extend(self._probabilities(response, len(chunk)))
         return {"documents": self._ranked(documents, probabilities, top_k, score_threshold)}
 
     @component.output_types(documents=list[Document])
@@ -324,8 +370,8 @@ class NaceRanker:
         """
         Asynchronously ranks the documents by Drex's probability that each one helps answer the query.
 
-        This is the asynchronous version of the `run` method with the same parameters and return values. Lists of
-        more than 512 documents are sent as several concurrent requests.
+        This is the asynchronous version of the `run` method with the same parameters and return values. Long lists
+        are sent as several requests, up to 8 at once; the first failure cancels the others and is raised.
 
         :param query:
             The query to rank the documents against.
@@ -347,15 +393,16 @@ class NaceRanker:
         assert self._async_client is not None  # noqa: S101  # mypy: the client is created by warm_up_async above
         client = self._async_client
 
-        async def ask(call: dict[str, Any]) -> DrexResponse:
+        async def ask(chunk_call: tuple[range, dict[str, Any]]) -> list[float]:
+            chunk, call = chunk_call
             try:
-                return await client.system_one(**call)
+                response = await client.system_one(**call)
             except nace_sdk.NaceError as error:
                 raise self._readable(error) from error
+            return self._probabilities(response, len(chunk))
 
-        responses = await asyncio.gather(*(ask(call) for call in calls))
-        probabilities: list[float] = []
-        for start, response in zip(range(0, len(documents), MAX_PASSAGES_PER_REQUEST), responses, strict=True):
-            count = len(documents[start : start + MAX_PASSAGES_PER_REQUEST])
-            probabilities.extend(self._probabilities(response, count))
+        # Up to MAX_CONCURRENT_REQUESTS at once; the first failure cancels the requests in flight, starts no
+        # others, and is raised
+        chunk_probabilities = await map_async(ask, calls, MAX_CONCURRENT_REQUESTS)
+        probabilities = [probability for chunk in chunk_probabilities for probability in chunk]
         return {"documents": self._ranked(documents, probabilities, top_k, score_threshold)}

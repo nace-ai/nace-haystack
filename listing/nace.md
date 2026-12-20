@@ -42,12 +42,13 @@ The two evaluators have the same inputs and outputs as Haystack's built-in `Fait
 
 You choose a model with the `model` parameter:
 
-- `drex-latest` points at the newest Drex model, currently `drex-max-v1.2`. It reads text, JSON and images, and is the one we recommend.
-- The package default, `drex-max-v1.1`, and `drex-v2.0` are retired IDs that Drex answers with `drex-max-v1.2`.
+- `drex-latest`, the package default, is an alias for the newest Drex model, currently `drex-max-v2`. It reads text, JSON and images. Drex moves it to a newer model on announced dates.
+- `drex-max-v2` is the current model version; pin it if your pipeline relies on thresholds.
+- Retired IDs, such as `drex-max-v1.2` (retired 2026-12-19), `drex-max-v1.1` and `drex-v2.0`, are still accepted, and Drex answers them with `drex-max-v2`.
 
 All of them take many questions in one request; see [Drex's limits](https://console.nace.ai/docs/drex/reference/limits).
 
-Prices are per input token and differ by model (output is free); see [Drex pricing](https://console.nace.ai/docs/drex/reference/pricing). The default model changes when Drex releases a new one, and a new model can shift probabilities, so pin `model=` if your pipeline relies on thresholds.
+Prices are per input token and differ by model (output is free); see [Drex pricing](https://console.nace.ai/docs/drex/reference/pricing). The default, `drex-latest`, moves when Drex releases a new model, and a new model can shift probabilities, so pin a model version such as `model="drex-max-v2"` if your pipeline relies on thresholds.
 
 To use the hosted models, you'll need an API key from the [Nace console](https://console.nace.ai). Add it as an environment variable, `NACE_API_KEY`. To use a different API host, set `api_base_url` (or `NACE_BASE_URL` before constructing the component) and pass an explicit provider key through `api_key=Secret.from_env_var("PROVIDER_API_KEY")`. Set `PROVIDER_API_KEY` to that provider's key; `NACE_API_KEY` is reserved for Nace's production API. The destination is saved with the component, so changing the environment later does not redirect an existing component. For more information, see [the Drex docs](https://console.nace.ai/docs).
 
@@ -178,7 +179,7 @@ for output, documents in result["router"].items():
 
 ### Images on Drex Max
 
-`drex-latest` and the default model, `drex-max-v1.1`, read images together with the text. Pass them to `NaceTextRouter.run` as `images`: `ImageContent` or `ByteStream` objects, or files you uploaded to Drex with nace-sdk. In `instructions` and in label descriptions, refer to them as "Image 1", "Image 2" and so on. Images that are too big for one request are shrunk automatically, which needs Pillow (`pip install pillow`).
+`drex-latest`, the default model, and `drex-max-v2` read images together with the text. Pass them to `NaceTextRouter.run` as `images`: `ImageContent` or `ByteStream` objects, or files you uploaded to Drex with nace-sdk. In `instructions` and in label descriptions, refer to them as "Image 1", "Image 2" and so on. Images that are too big for one request are shrunk automatically, which needs Pillow (`pip install pillow`).
 
 This package treats `drex-v2.0` as text-only, so passing it images raises an error. The evaluators also take an optional `images` argument, with one list of images per item.
 
@@ -203,6 +204,10 @@ print(result)
 ### Rank retrieved documents
 
 `NaceRanker` reranks the documents a retriever returns. Drex answers "Does this passage help answer the question?" about every document in one request, and the ranker returns the documents highest probability first, with that probability as their `score`. Use `top_k` to keep the best documents and `score_threshold` to drop the ones that don't help; both can also be passed to `run`.
+
+Each passage gets its own probability of helping answer the query, so a `score_threshold` can keep five passages, one, or none. The other passages in the request and their order can shift a score slightly, so choose the threshold on representative queries and pin the model (for example `drex-max-v2`) if you rely on it.
+
+Lists of more than 512 documents or 600,000 bytes of questions are split into several requests; a single document larger than that is sent alone, untruncated, and Drex answers or refuses it. `run` sends the requests one after another, so a failed request loses the answers already received, which are still billed; `run_async` sends up to 8 at once and stops at the first failure.
 
 ```python
 from haystack import Document, Pipeline
@@ -265,7 +270,7 @@ print(result["score"], result["individual_scores"])
 
 If you use Jev through [`typesafe-haystack`](https://pypi.org/project/typesafe-haystack), made by deepset, the Nace components mirror `TypeSafeTextRouter` and `TypeSafeDocumentClassifier`: they take the same parameters and return the same outputs.
 
-In Python code that uses the defaults, change the import, the class name and the API key environment variable (`TYPESAFE_API_KEY` becomes `NACE_API_KEY`). The default model changes from `jev-latest` to `drex-max-v1.1` with the class:
+In Python code that uses the defaults, change the import, the class name and the API key environment variable (`TYPESAFE_API_KEY` becomes `NACE_API_KEY`). The default model changes from `jev-latest` to `drex-latest` with the class:
 
 ```diff
 -from haystack_integrations.components.routers.typesafe import TypeSafeTextRouter
