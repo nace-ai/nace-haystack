@@ -84,6 +84,7 @@ integration-cov-append-retry = 'pytest --cov=haystack_integrations --cov-append 
 types = """mypy -p haystack_integrations.common.nace \
 -p haystack_integrations.components.routers.nace \
 -p haystack_integrations.components.classifiers.nace \
+-p haystack_integrations.components.rankers.nace \
 -p haystack_integrations.components.evaluators.nace \
 -p haystack_integrations.components.converters.nace \
 -p haystack_integrations.components.extractors.nace \

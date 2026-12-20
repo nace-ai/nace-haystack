@@ -27,7 +27,7 @@ DOCUMENTED_YAML_EDITS = [
         "haystack_integrations.components.classifiers.nace.document_classifier.NaceDocumentClassifier",
     ),
     ("- TYPESAFE_API_KEY", "- NACE_API_KEY"),
-    ("model: jev-latest", "model: drex-max-v1.1"),
+    ("model: jev-latest", "model: drex-latest"),
 ]
 
 EMAIL = "I was charged twice, please refund me today."
@@ -87,8 +87,8 @@ def test_switched_yaml_loads_and_runs():
     assert result["router"] == {"billing": EMAIL}
     # The saved YAML keeps `metadata_field: typesafe`, so filters that read Jev's answers keep working
     assert result["classifier"]["documents"][0].meta["typesafe"] == ANSWERS
-    assert router_client.system_one.call_args.kwargs["model"] == "drex-max-v1.1"
-    assert classifier_client.system_one.call_args.kwargs["model"] == "drex-max-v1.1"
+    assert router_client.system_one.call_args.kwargs["model"] == "drex-latest"
+    assert classifier_client.system_one.call_args.kwargs["model"] == "drex-latest"
 
 
 def jev_router_example() -> dict:

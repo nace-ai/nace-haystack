@@ -36,6 +36,7 @@ This package brings them to Haystack pipelines:
 | --- | --- |
 | `NaceTextRouter` | Routes a text (and optional images) to one output per label, with a `low_confidence` fallback |
 | `NaceDocumentClassifier` | Answers questions about each document and stores the answers in its metadata |
+| `NaceRanker` | Ranks retrieved documents by the probability that each one helps answer the query |
 | `NaceFaithfulnessEvaluator` | Judges whether answers are supported by their contexts, like Haystack's `FaithfulnessEvaluator` |
 | `NaceContextRelevanceEvaluator` | Judges whether retrieved contexts help answer the question, like `ContextRelevanceEvaluator` |
 
@@ -69,7 +70,7 @@ notebook outputs. See [pricing](https://console.nace.ai/docs/drex/reference/pric
 ### Quickstart: route one request
 
 Save this snippet as `route_text.py` and run `python route_text.py` in the environment above. This example uses
-`drex-latest`, which currently points at `drex-max-v1.2` and reads text and images.
+`drex-latest`, which currently points at `drex-max-v2` and reads text and images.
 
 ```python
 from haystack_integrations.components.routers.nace import NaceTextRouter
@@ -159,6 +160,63 @@ print(result["documents"][0].meta["nace"]["department"])
 Each document is one request carrying every question, with up to `max_workers` requests (default 3) at once.
 Documents that can't be classified are returned in `failed_documents` with the reason in
 `meta["classification_error"]`.
+
+### Rank retrieved documents
+
+`NaceRanker` reranks the documents a retriever returns. For each document, Drex answers one yes/no question, "Does
+this passage help answer the question?", and the ranker returns the documents highest probability first, with that
+probability as their `score`:
+
+```python
+from haystack import Document, Pipeline
+from haystack.components.retrievers.in_memory import InMemoryBM25Retriever
+from haystack.document_stores.in_memory import InMemoryDocumentStore
+
+from haystack_integrations.components.rankers.nace import NaceRanker
+
+store = InMemoryDocumentStore()
+store.write_documents(
+    [
+        Document(content="Items can be returned for a full refund within 30 days of delivery."),
+        Document(content="A refund reaches your card 5 to 10 business days after we receive the item."),
+        Document(content="Gift cards can't be exchanged for cash or returned for a refund."),
+    ]
+)
+
+pipeline = Pipeline()
+pipeline.add_component("retriever", InMemoryBM25Retriever(document_store=store, top_k=10))
+pipeline.add_component("ranker", NaceRanker(model="drex-latest", top_k=3, score_threshold=0.5))
+pipeline.connect("retriever.documents", "ranker.documents")
+
+query = "How long do I have to return something for a refund?"
+result = pipeline.run({"retriever": {"query": query}, "ranker": {"query": query}})
+for document in result["ranker"]["documents"]:
+    print(f"{document.score:.2f} {document.content}")
+# Illustrative output; probabilities vary:
+# 0.99 Items can be returned for a full refund within 30 days of delivery.
+```
+
+All the documents are asked about in one Drex request. Longer lists are split into several requests of up to 512
+documents and 600,000 bytes of questions each; a single document larger than that is sent alone in its own request,
+untruncated, and Drex answers or refuses it. `run` sends the requests one after another, so a failed request loses
+the answers already received, which are still billed; `run_async` sends up to 8 at once and, when one fails,
+cancels the rest and raises its error.
+
+Each passage gets its own probability of helping answer the query, so a `score_threshold` can keep five passages,
+one, or none: documents below it are dropped, and a query nothing answers well can return fewer than `top_k`
+documents. The other passages in the request and their order can shift a score slightly, so choose the threshold on
+representative queries and pin the model (for example `drex-max-v2`) if you rely on it. The default model,
+`drex-latest`, is an alias that moves to a newer Drex model on announced dates. `top_k` and `score_threshold` can
+also be passed to `run` for one query.
+
+Documents with the same probability keep the retriever's order. The ranker returns copies of the documents, so the
+retriever's scores on the input documents are left alone. A document without `content` is still scored, as an empty
+passage, and returned like any other. `meta_fields_to_embed` puts metadata values (such as a title) before the
+content in the text Drex reads, joined with `meta_data_separator`, as in Haystack's other rankers; `instructions`
+changes the yes/no question. An API error, or a response without a probability for every document, raises.
+
+The [rerank example](https://github.com/nace-ai/nace-haystack/blob/main/examples/rerank_retrieval.py) runs this
+pipeline over a small synthetic help-centre knowledge base: `python examples/rerank_retrieval.py`.
 
 ### Evaluate RAG answers
 
@@ -288,14 +346,13 @@ print(result["answers"][0].data, result["answers"][0].documents[0].content)
 
 ## Models
 
-The default model is `drex-max-v1.1` (Drex Max v1.1), which reads text, JSON and images. The default moves to the
-newest Drex model in package releases, and a new model can shift probabilities, so **pin `model=` in production** if
-your pipeline relies on thresholds. `drex-max-v1.1` is now a retired ID that Drex answers with `drex-max-v1.2`; we
-recommend `model="drex-latest"`, which points at the newest Drex model.
+The default model is `drex-latest`, an alias for the newest Drex model, currently `drex-max-v2` (Drex Max v2), which
+reads text, JSON and images. Drex moves the alias to a newer model on announced dates, and a new model can shift
+probabilities, so **pin a model version such as `model="drex-max-v2"` in production** if your pipeline relies on
+thresholds.
 
-`drex-v2.0` is retired too, and Drex answers it with `drex-max-v1.2`. When it was served, it read text only and billed
-fewer tokens on short texts: for a short email with three questions, we measured 74 input tokens on `drex-v2.0` and 165
-on `drex-max-v1.1` (2026-10-29). See
+Retired IDs, such as `drex-max-v1.2` (retired 2026-12-19), `drex-max-v1.1` and `drex-v2.0`, are still accepted, and
+Drex answers them with `drex-max-v2`. See
 [Drex's limits](https://console.nace.ai/docs/drex/reference/limits) for questions per request and state sizes.
 Any model ID is sent as given, so new Drex models work without a new release of this package.
 
@@ -335,7 +392,7 @@ from haystack_integrations.components.routers.nace import NaceTextRouter
 
 router = NaceTextRouter(
     labels=["billing", "technical"],
-    model="nace-ai/drex-max",
+    model="nace-ai/drex-max-v2",
     api_base_url="https://openrouter.ai/api/v1",
     api_key=Secret.from_env_var("OPENROUTER_API_KEY"),
 )

@@ -205,7 +205,7 @@ class TestOpenRouter:
     def test_text(self):
         router = NaceTextRouter(
             labels={"billing": None, "technical": None},
-            model="nace-ai/drex-v2.0",
+            model="nace-ai/drex-max-v2",
             api_key=Secret.from_env_var("OPENROUTER_API_KEY"),
             api_base_url="https://openrouter.ai/api/v1",
         )
@@ -215,7 +215,7 @@ class TestOpenRouter:
         router = NaceTextRouter(
             labels=COLOURS,
             instructions="What colour is Image 1?",
-            model="nace-ai/drex-max",
+            model="nace-ai/drex-max-v2",
             api_key=Secret.from_env_var("OPENROUTER_API_KEY"),
             api_base_url="https://openrouter.ai/api/v1",
         )

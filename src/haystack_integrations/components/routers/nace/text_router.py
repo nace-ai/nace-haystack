@@ -43,7 +43,7 @@ class NaceTextRouter:
     an LLM or a human. With `include_probabilities=True`, a `probabilities` output carries the full answer, so
     thresholds stay in your pipeline.
 
-    Images can be routed too: pass them to `run` and the default model, `drex-max-v1.1`, reads them alongside the text,
+    Images can be routed too: pass them to `run` and the default model, `drex-latest`, reads them alongside the text,
     as "Image 1", "Image 2" and so on. Images too big for one request are shrunk to fit.
 
     The component also works with OpenRouter and other TypeSafe-compatible hosts: set `api_base_url` to the server
@@ -90,9 +90,9 @@ class NaceTextRouter:
         :param instructions:
             The question the model answers by picking one of the labels.
         :param model:
-            The Drex model to use. Defaults to the newest Drex model, which reads images; pin a model such as
-            `"drex-max-v1.1"` or `"drex-v2.0"` in production. On OpenRouter, use its model IDs, such as
-            `"nace-ai/drex-max"`.
+            The Drex model to use. Defaults to `drex-latest`, an alias that moves to a newer Drex model on announced
+            dates and reads images; pin a model version such as `"drex-max-v2"` in production. On OpenRouter, use
+            its model IDs, such as `"nace-ai/drex-max-v2"`.
         :param api_key:
             A provider key. Defaults to `NACE_API_KEY` on Nace production origins; required for custom hosts.
         :param api_base_url:

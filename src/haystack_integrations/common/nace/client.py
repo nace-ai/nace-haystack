@@ -21,9 +21,15 @@ except PackageNotFoundError:  # a source checkout that isn't installed
 
 CLIENT_NAME = f"nace-haystack/{__version__}"
 
-# The newest Drex model, used when a component is created without `model`. Bumped in a package release whenever
-# Drex ships a new model (see RELEASING.md); every other model id is sent as given and Drex decides.
-DEFAULT_MODEL = "drex-max-v1.1"
+# The ranker names itself, so Drex can tell ranker traffic apart from the other components
+RANKER_CLIENT_NAME = f"nace-haystack-ranker/{__version__}"
+
+# Used when a component is created without `model`: Drex's alias for its newest model, which moves on announced
+# dates. Every model id is sent as given and Drex decides which model answers it.
+DEFAULT_MODEL = "drex-latest"
+
+# Drex's moving aliases. OpenRouter lists fixed versions only, so these have no OpenRouter model ID.
+DREX_ALIASES = frozenset({"drex-latest"})
 
 # Released, pinned versions never gain image input, so this list can't go stale.
 TEXT_ONLY_MODELS = frozenset({"drex-v1.5", "drex-v2.0"})
@@ -139,7 +145,12 @@ def bind_credentials(api_key: Secret | None, api_base_url: str | None) -> tuple[
 
 
 def client_options(
-    api_key: Secret, api_base_url: str | None, timeout: float | None, max_retries: int | None
+    api_key: Secret,
+    api_base_url: str | None,
+    timeout: float | None,
+    max_retries: int | None,
+    *,
+    client_name: str = CLIENT_NAME,
 ) -> dict[str, Any]:
     """
     Builds the keyword arguments for `nace_sdk.NaceClient` and `nace_sdk.AsyncNaceClient`.
@@ -148,6 +159,7 @@ def client_options(
     :param api_base_url: The base URL passed to the component, or `None`.
     :param timeout: Timeout in seconds for each request attempt. `None` means 60 seconds.
     :param max_retries: Maximum number of retries after a failed attempt. `None` means the SDK default of 2.
+    :param client_name: The name sent as `X-Nace-Client` and `User-Agent` on every request.
     :returns: The client keyword arguments.
     """
     api_key, base_url = bind_credentials(api_key, api_base_url)
@@ -177,11 +189,11 @@ def client_options(
         "timeout": timeout,
         "retry": CappedRetryPolicy(**retry_kwargs),
         "headers": headers,
-        "client_info": CLIENT_NAME,
+        "client_info": client_name,
     }
 
 
-def _prepare_request(request: httpx.Request, base_url: str) -> None:
+def _prepare_request(request: httpx.Request, base_url: str, client_name: str = CLIENT_NAME) -> None:
     # Keep credentials bound to the configured origin, including when redirects are enabled by an HTTP client.
     expected = httpx.URL(base_url)
     if (request.url.scheme, request.url.host, request.url.port) != (expected.scheme, expected.host, expected.port):
@@ -197,7 +209,7 @@ def _prepare_request(request: httpx.Request, base_url: str) -> None:
     if not _is_nace_origin(str(request.url)):
         request.headers.pop("x-vercel-protection-bypass", None)
     # The upload host answers 403 to a request without a User-Agent.
-    request.headers["User-Agent"] = CLIENT_NAME
+    request.headers["User-Agent"] = client_name
 
 
 def make_client(options: dict[str, Any]) -> nace_sdk.NaceClient:
@@ -210,7 +222,7 @@ def make_client(options: dict[str, Any]) -> nace_sdk.NaceClient:
     options = dict(options)
 
     def prepare(request: httpx.Request) -> None:
-        _prepare_request(request, options["base_url"])
+        _prepare_request(request, options["base_url"], options.get("client_info", CLIENT_NAME))
 
     http_client = httpx.Client(
         timeout=options["timeout"], transport=options.pop("transport", None), event_hooks={"request": [prepare]}
@@ -228,7 +240,7 @@ def make_async_client(options: dict[str, Any]) -> nace_sdk.AsyncNaceClient:
     options = dict(options)
 
     async def prepare(request: httpx.Request) -> None:
-        _prepare_request(request, options["base_url"])
+        _prepare_request(request, options["base_url"], options.get("client_info", CLIENT_NAME))
 
     http_client = httpx.AsyncClient(
         timeout=options["timeout"],

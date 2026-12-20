@@ -118,8 +118,8 @@ class NaceDocumentClassifier:
             `Choice`, `Score` or `Noul` object with a `type`, `instructions`, and for `choice` and `score` questions,
             `criteria`. Question types Drex adds later can be passed as dicts.
         :param model:
-            The Drex model to use. Defaults to the newest Drex model; pin a model such as `"drex-max-v1.1"` or
-            `"drex-v2.0"` in production. `drex-v2.0` reads text only and bills fewer tokens on short texts.
+            The Drex model to use. Defaults to `drex-latest`, an alias that moves to a newer Drex model on announced
+            dates; pin a model version such as `"drex-max-v2"` in production.
         :param api_key:
             A provider key. Defaults to `NACE_API_KEY` on Nace production origins; required for custom hosts.
         :param api_base_url:
