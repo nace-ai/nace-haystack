@@ -11,22 +11,24 @@
   answers don't change. The alias moves to a newer model on announced dates; pin a model version such as
   `model="drex-max-v2"` if your pipeline relies on thresholds. The error for images sent to a text-only model now
   suggests `drex-max-v2`.
+- OpenRouter examples, docstrings and live tests use `nace-ai/drex-max-v2`: OpenRouter no longer serves
+  `nace-ai/drex-max` or `nace-ai/drex-v2.0`. OpenRouter has no `drex-latest` alias, so with OpenRouter and the
+  default model the provider-prefix error now suggests `model="nace-ai/drex-max-v2"`.
 
 ### Added
 
-- `NaceRanker`: ranks documents by Drex's probability that each one helps answer the query, for RAG pipelines
-  (for example after `InMemoryBM25Retriever`). One `POST /v1/systemone` request per query asks one `noul` question
-  per document. Longer lists are split into requests of up to 512 documents and 600,000 bytes of questions each (a
-  single larger document is sent alone, untruncated, and Drex answers or refuses it); `run` sends them one after
-  another (a failure loses the answers already received, which are billed), and `run_async` sends up to 8 at once and cancels the rest when one fails. Each document gets its own
-  probability of helping answer the query, so a `score_threshold` can keep five documents, one, or none. The other
-  documents in the request and their order can shift a score slightly, so choose the threshold on representative
-  queries and pin the model (for example `drex-max-v2`) if you rely on it. Returns copies of the documents, highest
-  probability first (ties keep the input order), with the probability as `score`; `top_k` and `score_threshold`
-  can be set at init or per run.
-  `meta_fields_to_embed` and `meta_data_separator` work as in Haystack's other rankers. A document without content is
-  scored as an empty passage. A response without a valid probability for every document raises
-  `NaceAPIResponseValidationError`.
+- `NaceRanker`: ranks documents by Drex's probability that each one helps answer the query, for RAG pipelines (for
+  example after `InMemoryBM25Retriever`). One `POST /v1/systemone` request per query asks one `noul` question per
+  document. Longer lists are split into requests of up to 512 documents and 600,000 bytes of questions each (a single
+  larger document is sent alone, untruncated, and Drex answers or refuses it); `run` sends them one after another (a
+  failure loses the answers already received, which are billed), and `run_async` sends up to 8 at once and cancels the
+  rest when one fails. Each document gets its own probability of helping answer the query, so a `score_threshold` can
+  keep five documents, one, or none. The other documents in the request and their order can shift a score slightly, so
+  choose the threshold on representative queries and pin the model (for example `drex-max-v2`) if you rely on it.
+  Returns copies of the documents, highest probability first (ties keep the input order), with the probability as
+  `score`; `top_k` and `score_threshold` can be set at init or per run. `meta_fields_to_embed` and `meta_data_separator`
+  work as in Haystack's other rankers. A document without content is scored as an empty passage. A response without a
+  valid probability for every document raises `NaceAPIResponseValidationError`.
 - The ranker identifies itself to Drex as `nace-haystack-ranker/<version>` (`X-Nace-Client` and `User-Agent`); the
   other components keep `nace-haystack/<version>`.
 

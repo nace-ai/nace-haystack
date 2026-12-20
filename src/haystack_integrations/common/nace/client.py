@@ -28,6 +28,9 @@ RANKER_CLIENT_NAME = f"nace-haystack-ranker/{__version__}"
 # dates. Every model id is sent as given and Drex decides which model answers it.
 DEFAULT_MODEL = "drex-latest"
 
+# Drex's moving aliases. OpenRouter lists fixed versions only, so these have no OpenRouter model ID.
+DREX_ALIASES = frozenset({"drex-latest"})
+
 # Released, pinned versions never gain image input, so this list can't go stale.
 TEXT_ONLY_MODELS = frozenset({"drex-v1.5", "drex-v2.0"})
 

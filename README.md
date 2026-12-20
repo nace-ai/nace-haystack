@@ -392,7 +392,7 @@ from haystack_integrations.components.routers.nace import NaceTextRouter
 
 router = NaceTextRouter(
     labels=["billing", "technical"],
-    model="nace-ai/drex-max",
+    model="nace-ai/drex-max-v2",
     api_base_url="https://openrouter.ai/api/v1",
     api_key=Secret.from_env_var("OPENROUTER_API_KEY"),
 )

@@ -279,7 +279,7 @@ class TestDrex:
             labels=LABELS, api_key=Secret.from_token("provider-key"), api_base_url="https://openrouter.ai/api/v1"
         )
         router._client = MagicMock()
-        with pytest.raises(ValueError, match="use model='nace-ai/drex-latest'"):
+        with pytest.raises(ValueError, match="use model='nace-ai/drex-max-v2'"):
             router.run(text="Hi")
         router._client.system_one.assert_not_called()
 

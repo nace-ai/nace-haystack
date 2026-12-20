@@ -11,7 +11,7 @@ import httpx
 import nace_sdk
 from pydantic import BaseModel, ConfigDict
 
-from haystack_integrations.common.nace.client import is_text_only
+from haystack_integrations.common.nace.client import DREX_ALIASES, is_text_only
 from haystack_integrations.common.nace.images import MAX_REQUEST_BYTES, ImageInput, fit_images, to_wire_image
 
 Question: TypeAlias = Mapping[str, Any] | nace_sdk.Choice | nace_sdk.Score | nace_sdk.Noul
@@ -145,7 +145,8 @@ def build_call(
     :raises ValueError: If images are sent to a text-only model, or an OpenRouter model ID has no provider prefix.
     """
     if openrouter and "/" not in model:
-        msg = f"OpenRouter names models with a provider prefix: use model='nace-ai/{model}'."
+        suggestion = "drex-max-v2" if model in DREX_ALIASES else model
+        msg = f"OpenRouter names models with a provider prefix: use model='nace-ai/{suggestion}'."
         raise ValueError(msg)
     if images and is_text_only(model):
         msg = f"{model} reads text only, so it can't take images. Use an image model such as model='drex-max-v2'."

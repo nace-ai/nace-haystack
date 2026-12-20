@@ -92,7 +92,7 @@ class NaceTextRouter:
         :param model:
             The Drex model to use. Defaults to `drex-latest`, an alias that moves to a newer Drex model on announced
             dates and reads images; pin a model version such as `"drex-max-v2"` in production. On OpenRouter, use
-            its model IDs, such as `"nace-ai/drex-max"`.
+            its model IDs, such as `"nace-ai/drex-max-v2"`.
         :param api_key:
             A provider key. Defaults to `NACE_API_KEY` on Nace production origins; required for custom hosts.
         :param api_base_url:

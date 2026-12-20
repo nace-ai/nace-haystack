@@ -175,3 +175,12 @@ class TestLimitsAndOtherSdks:
     def test_non_question_objects_refused(self):
         with pytest.raises(ValueError, match="Question 'q' must be a dict or a question object"):
             validate_questions({"q": 42})
+
+
+@pytest.mark.parametrize(
+    ("model", "suggestion"), [("drex-latest", "nace-ai/drex-max-v2"), ("drex-max-v2", "nace-ai/drex-max-v2")]
+)
+def test_openrouter_hint_names_a_listed_model(model, suggestion):
+    # OpenRouter has no drex-latest alias, so the hint must not suggest nace-ai/drex-latest.
+    with pytest.raises(ValueError, match=f"use model='{suggestion}'"):
+        build_call("t", {"q": NOUL}, model=model, images=None, openrouter=True)
