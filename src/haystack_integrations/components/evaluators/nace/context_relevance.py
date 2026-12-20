@@ -53,7 +53,8 @@ class NaceContextRelevanceEvaluator(_NaceEvaluator):
         :param instructions:
             The yes/no question Drex answers about each item.
         :param model:
-            The Drex model to use. Defaults to the newest Drex model; pin it in production.
+            The Drex model to use. Defaults to `drex-latest`, an alias that moves to a newer Drex model on
+            announced dates; pin a model version such as `"drex-max-v2"` in production.
         :param api_key:
             A provider key. Defaults to `NACE_API_KEY` on Nace production origins; required for custom hosts.
         :param api_base_url:

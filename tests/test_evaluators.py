@@ -71,7 +71,7 @@ class TestFaithfulness:
         assert result["score"] == pytest.approx(0.51)
         assert result["results"][0] == {"score": 0.92, "noul": 0.92, "status": "evaluated"}
         assert result["meta"][1] == {
-            "model": "drex-max-v1.1",
+            "model": "drex-latest",
             "usage": {"input_tokens": 40, "output_tokens": 0},
             "request_id": "req_When?",
         }
@@ -82,7 +82,7 @@ class TestFaithfulness:
         call = evaluator._client.system_one.call_args.kwargs
         assert call["state"] == {"question": "Who won?", "contexts": ["Ada won the race."], "answer": "Ada won."}
         assert call["questions"] == {"verdict": {"type": "noul", "instructions": FAITHFULNESS_INSTRUCTIONS}}
-        assert call["model"] == "drex-max-v1.1"
+        assert call["model"] == "drex-latest"
 
     def test_instructions_overridable(self):
         evaluator = _faithfulness(instructions="Is the answer grounded?")
@@ -135,7 +135,7 @@ class TestFaithfulness:
         when, who = calls
         assert who.kwargs["images"] == [f"data:image/png;base64,{RED_PNG.base64_image}"]
         assert when.kwargs["images"] is None
-        assert who.kwargs["model"] == when.kwargs["model"] == "drex-max-v1.1"
+        assert who.kwargs["model"] == when.kwargs["model"] == "drex-latest"
 
     def test_images_with_text_only_model_refused(self):
         evaluator = _faithfulness(model="drex-v2.0")

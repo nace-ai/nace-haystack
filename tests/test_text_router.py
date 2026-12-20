@@ -45,7 +45,7 @@ def _response(choice: str, confidence: float = 0.9) -> DrexResponse:
     )
 
 
-def _expected_call(text: str, instructions: str, criteria: dict, *, model: str = "drex-max-v1.1", images=None) -> dict:
+def _expected_call(text: str, instructions: str, criteria: dict, *, model: str = "drex-latest", images=None) -> dict:
     return {
         "state": text,
         "questions": {"route": {"type": "choice", "instructions": instructions, "criteria": criteria}},
@@ -67,7 +67,7 @@ class TestInit:
         router = NaceTextRouter(labels=["billing", "technical"])
         assert router.labels == ["billing", "technical"]
         assert router.instructions == "Which category does this text belong to?"
-        assert router.model == "drex-max-v1.1"
+        assert router.model == "drex-latest"
         assert router.api_key == Secret.from_env_var("NACE_API_KEY")
         assert router.min_confidence is None
         assert router.include_probabilities is False
@@ -249,7 +249,7 @@ class TestDrex:
         router._client = MagicMock()
         router._client.system_one.return_value = _response("billing")
         router.run(text="Hi")
-        assert router._client.system_one.call_args.kwargs["model"] == "drex-max-v1.1"
+        assert router._client.system_one.call_args.kwargs["model"] == "drex-latest"
 
     def test_images_route_on_max(self):
         router = NaceTextRouter(labels={"red": None, "blue": None})
@@ -257,7 +257,7 @@ class TestDrex:
         router._client.system_one.return_value = _response("red")
         assert router.run(text="Which colour is Image 1?", images=[RED_PNG]) == {"red": "Which colour is Image 1?"}
         call = router._client.system_one.call_args.kwargs
-        assert call["model"] == "drex-max-v1.1"
+        assert call["model"] == "drex-latest"
         assert call["images"] == [f"data:image/png;base64,{RED_PNG.base64_image}"]
 
     async def test_images_async(self):
@@ -279,7 +279,7 @@ class TestDrex:
             labels=LABELS, api_key=Secret.from_token("provider-key"), api_base_url="https://openrouter.ai/api/v1"
         )
         router._client = MagicMock()
-        with pytest.raises(ValueError, match="nace-ai/drex-max"):
+        with pytest.raises(ValueError, match="use model='nace-ai/drex-latest'"):
             router.run(text="Hi")
         router._client.system_one.assert_not_called()
 

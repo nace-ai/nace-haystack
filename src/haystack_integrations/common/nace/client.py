@@ -24,9 +24,9 @@ CLIENT_NAME = f"nace-haystack/{__version__}"
 # The ranker names itself, so Drex can tell ranker traffic apart from the other components
 RANKER_CLIENT_NAME = f"nace-haystack-ranker/{__version__}"
 
-# The newest Drex model, used when a component is created without `model`. Bumped in a package release whenever
-# Drex ships a new model (see RELEASING.md); every other model id is sent as given and Drex decides.
-DEFAULT_MODEL = "drex-max-v1.1"
+# Used when a component is created without `model`: Drex's alias for its newest model, which moves on announced
+# dates. Every model id is sent as given and Drex decides which model answers it.
+DEFAULT_MODEL = "drex-latest"
 
 # Released, pinned versions never gain image input, so this list can't go stale.
 TEXT_ONLY_MODELS = frozenset({"drex-v1.5", "drex-v2.0"})

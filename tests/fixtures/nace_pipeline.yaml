@@ -11,7 +11,7 @@ components:
       max_retries: null
       max_workers: 3
       metadata_field: typesafe
-      model: drex-max-v1.1
+      model: drex-latest
       questions:
         department:
           criteria:
@@ -47,7 +47,7 @@ components:
         technical: Bugs, crashes and errors in the product
       max_retries: null
       min_confidence: 0.6
-      model: drex-max-v1.1
+      model: drex-latest
       timeout: null
     type: haystack_integrations.components.routers.nace.text_router.NaceTextRouter
 connection_type_validation: true

@@ -148,7 +148,7 @@ def build_call(
         msg = f"OpenRouter names models with a provider prefix: use model='nace-ai/{model}'."
         raise ValueError(msg)
     if images and is_text_only(model):
-        msg = f"{model} reads text only, so it can't take images. Use an image model such as model='drex-max-v1.1'."
+        msg = f"{model} reads text only, so it can't take images. Use an image model such as model='drex-max-v2'."
         raise ValueError(msg)
 
     wire_questions = {question_id: to_wire(question) for question_id, question in questions.items()}

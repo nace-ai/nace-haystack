@@ -78,7 +78,7 @@ class TestInit:
     def test_init_default(self):
         component = NaceDocumentClassifier(questions=QUESTIONS)
         assert component.questions == QUESTIONS
-        assert component.model == "drex-max-v1.1"
+        assert component.model == "drex-latest"
         assert component.api_key == Secret.from_env_var("NACE_API_KEY")
         assert component.api_base_url == "https://console.nace.ai"
         assert component.metadata_field == "nace"
@@ -279,7 +279,7 @@ class TestRun:
         ]
         result = component.run(documents=documents)
         component._client.system_one.assert_called_once_with(
-            state="Double charge", questions=QUESTIONS, model="drex-max-v1.1", images=None, response_model=DrexResponse
+            state="Double charge", questions=QUESTIONS, model="drex-latest", images=None, response_model=DrexResponse
         )
         assert [document.meta["nace"]["department"]["choice"] for document in result["documents"]] == ["billing"]
         assert [document.meta for document in result["failed_documents"]] == [
@@ -408,7 +408,7 @@ class TestDrex:
         assert component._client.system_one.call_count == 2
         for call in component._client.system_one.call_args_list:
             assert set(call.kwargs["questions"]) == set(QUESTIONS)
-            assert call.kwargs["model"] == "drex-max-v1.1"
+            assert call.kwargs["model"] == "drex-latest"
 
     def test_noul_without_instructions_on_wire(self):
         component = NaceDocumentClassifier(questions={"refund": {"type": "noul", "criteria": {"true": "money back"}}})

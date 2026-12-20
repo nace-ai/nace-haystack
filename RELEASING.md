@@ -2,10 +2,11 @@
 
 ## On every Drex model release
 
-1. Bump `DEFAULT_MODEL` in `src/haystack_integrations/common/nace/client.py` to the new model.
+1. `DEFAULT_MODEL` in `src/haystack_integrations/common/nace/client.py` is `drex-latest`, which Drex moves to the new
+   model itself; recommended pins in the README, the listing and docstrings may need the new version.
 2. Add the new model to `TEXT_ONLY_MODELS` in the same file only if it reads text only.
 3. Run the live tests: `NACE_API_KEY=... hatch run test:integration`.
-4. Add a CHANGELOG entry that says the default model changed and that probabilities may shift, so users who rely on thresholds should pin `model=`.
+4. Add a CHANGELOG entry that says `drex-latest` moved and that probabilities may shift, so users who rely on thresholds should pin `model=`.
 5. If Drex's request size limit changed, update `MAX_REQUEST_BYTES` in `src/haystack_integrations/common/nace/images.py`.
 6. Release (next section), then do the same for langchain-nace and llama-index-nace.
 
